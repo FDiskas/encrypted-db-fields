@@ -6,10 +6,7 @@ import Link from "next/link";
 import Logo from "@/../public/globe.svg";
 import { buttonVariants } from "@/components/ui/button";
 
-interface Props extends LayoutProps<"/login"> {
-  // TODO: remove/add
-  foo: string;
-}
+interface Props extends LayoutProps<"/"> {}
 
 const LoginLayout = async (props: Props) => {
   return (

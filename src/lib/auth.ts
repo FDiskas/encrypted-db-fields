@@ -6,6 +6,8 @@ import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { resend } from "@/lib/resend";
 
+import VerifyEmail from "../../emails/verify-email";
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
@@ -20,6 +22,8 @@ export const auth = betterAuth({
     },
   },
 
+  trustedOrigins: ["http://192.168.1.155:3000", "http://localhost:3000"],
+
   plugins: [
     emailOTP({
       // biome-ignore lint/style/useNamingConvention: SDK
@@ -28,7 +32,10 @@ export const auth = betterAuth({
           from: "Tutorial <onboarding@resend.dev>",
           to: [email],
           subject: "Tutorial - Verify email",
-          react: EmailTemplate({ firstName: "John" }),
+          react: VerifyEmail({
+            siteName: env.NEXT_PUBLIC_SITE_NAME,
+            validationCode: otp,
+          }),
         });
 
         if (type === "sign-in") {

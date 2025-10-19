@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { EmailSignUp } from "@/app/(auth)/login/_components/EmailSignUp";
 import { GithubSignUp } from "@/app/(auth)/login/_components/GithubSignUpButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,13 +46,7 @@ const LoginPage = async (_props: Props) => {
             Or continue with email
           </span>
         </div>
-        <div className="grid gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="email">Email</Label>
-            <Input type="email" placeholder="m@example.com" id="email" />
-          </div>
-          <Button>Continue with email</Button>
-        </div>
+        <EmailSignUp />
       </CardContent>
     </Card>
   );
