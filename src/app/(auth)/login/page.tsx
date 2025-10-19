@@ -33,7 +33,9 @@ const LoginPage = async (_props: Props) => {
     <Card>
       <CardHeader>
         <CardTitle>Welcome Back</CardTitle>
-        <CardDescription>Login with your Github Account</CardDescription>
+        <CardDescription>
+          Login with your Github or Email Account
+        </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <GithubSignUp />
