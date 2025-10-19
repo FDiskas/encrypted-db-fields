@@ -20,18 +20,63 @@
       "recommended": true,
       "suspicious": {
         "noUnknownAtRules": "off"
-      }
+      },
+      "style": "error"
     },
     "domains": {
-      "next": "recommended",
+      "next": "all",
       "react": "recommended"
     }
   },
   "assist": {
+    "enabled": true,
     "actions": {
       "source": {
-        "organizeImports": "on"
+        "organizeImports": {
+          "level": "on",
+          "options": {
+            "groups": [
+              [":BUN:", ":NODE:"],
+              ":BLANK_LINE:",
+              [
+                "react*",
+                "preact*",
+                "react/**",
+                "preact/**",
+                "@react*",
+                "@preact*",
+                "@react/**",
+                "@preact/**"
+              ],
+              ":BLANK_LINE:",
+              ":PACKAGE:",
+              ":BLANK_LINE:",
+              ":ALIAS:",
+              ":BLANK_LINE:",
+              ":PATH:"
+            ]
+          }
+        }
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "src/app/**/page.tsx",
+        "src/app/**/layout.tsx",
+        "**/*.config.{ts,mjs}",
+        "src/components/ui/**/*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off",
+            "useComponentExportOnlyModules": "off",
+            "useNamingConvention": "off"
+          }
+        }
+      }
+    }
+  ]
 }
