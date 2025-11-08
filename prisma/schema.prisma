@@ -11,7 +11,9 @@ datasource db {
 model User {
   id            String    @id
   name          String
-  email         String    @unique
+  nameHash      String? // Auto-generated if needed
+  email         String
+  emailHash     String    @unique // Auto-generated for queries
   emailVerified Boolean   @default(false)
   image         String?
   createdAt     DateTime  @default(now())

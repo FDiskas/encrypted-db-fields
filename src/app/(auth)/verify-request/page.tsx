@@ -34,7 +34,8 @@ const VerifyRequestPage = (props: Props) => {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get("email") as string;
-  const isOtpCompleted = otp.length === 6;
+  const otpLengthLimit = 6;
+  const isOtpCompleted = otp.length === otpLengthLimit;
 
   const verifyOpt = () => {
     startTransition(async () => {

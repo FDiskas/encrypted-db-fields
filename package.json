@@ -10,7 +10,8 @@
     "format": "biome format --write",
     "email": "email dev",
     "db:studio": "pnpm prisma studio",
-    "db:push": "pnpm prisma db push"
+    "db:push": "pnpm prisma db push",
+    "db.create:migration": "pnpm prisma migrate dev --name MY_NAME"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

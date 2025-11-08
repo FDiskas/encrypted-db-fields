@@ -72,5 +72,8 @@
     "editor.defaultFormatter": "jock.svg"
   },
   "biome.requireConfiguration": true,
-  "biome.suggestInstallingGlobally": false
+  "biome.suggestInstallingGlobally": false,
+  "[prisma]": {
+    "editor.defaultFormatter": "Prisma.prisma"
+  }
 }

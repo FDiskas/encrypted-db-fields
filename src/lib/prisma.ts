@@ -1,172 +1,250 @@
-// /lib/prisma.ts
 import crypto from "node:crypto";
 
 import { Prisma, PrismaClient } from "@/generated/prisma";
-import { env } from "@/lib/env"; // Assuming this handles env loading
+import { env } from "@/lib/env";
 
 import { ENCRYPTED_FIELDS } from "./encryption-config";
 
-// Assuming /lib/encryption-config.ts exists and is type-safe
+// === CONFIGURATION ===
+const ALGORITHM = "aes-256-cbc";
+const IV_LENGTH = 16;
+const KEY_LENGTH_HEX = 64;
 
-// --- 1. ENCRYPTION SETUP ---
-
-const algorithm = "aes-256-cbc";
+// === KEY VALIDATION ===
 const secretKey = env.ENCRYPTION_KEY;
 
-if (!secretKey || secretKey.length !== 64) {
-  if (env.NODE_ENV !== "production") {
-    console.warn(
-      "⚠️ WARNING: ENCRYPTION_KEY is missing or invalid. Encryption is active but will likely fail.",
-    );
-  } else {
-    throw new Error(
-      "ENCRYPTION_KEY environment variable is not set or is not a 64-character hex string (32 bytes).",
-    );
+if (!secretKey || secretKey.length !== KEY_LENGTH_HEX) {
+  const message = `ENCRYPTION_KEY must be a ${KEY_LENGTH_HEX}-character hex string (32 bytes)`;
+  if (env.NODE_ENV === "production") {
+    throw new Error(message);
   }
+  console.warn(`⚠️ ${message}`);
 }
 
-const key = Buffer.from(secretKey, "hex");
+const encryptionKey = Buffer.from(secretKey, "hex");
 
-// 🔑 Deterministic IV: Used for fields that must be queried/unique (e.g., email).
-// This IV is fixed, ensuring the same input always yields the same encrypted output.
-const deterministicIv = crypto
-  .createHash("sha256")
-  .update(key)
-  .digest()
-  .slice(0, 16);
+// === CORE ENCRYPTION ===
+function encrypt(text: string): string {
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv(ALGORITHM, encryptionKey, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(text, "utf8"),
+    cipher.final(),
+  ]);
+  return `${iv.toString("hex")}:${encrypted.toString("hex")}`;
+}
 
-// --- Encryption Helpers ---
-
-/** 🔐 Non-Deterministic Encryption (HIGH SECURITY): Uses a unique random IV. Used for storage. */
-const encrypt = (text: string): string => {
-  const iv = crypto.randomBytes(16); // Unique random IV
-  const cipher = crypto.createCipheriv(algorithm, key, iv);
-  let encrypted = cipher.update(text, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  // Prepend the IV to the ciphertext: iv:ciphertext
-  return `${iv.toString("hex")}:${encrypted}`;
-};
-
-/** 🔓 Non-Deterministic Decryption. */
-const decrypt = (text: string | null | undefined): string | null => {
+function decrypt(text: string | null | undefined): string | null {
   if (!text) {
     return null;
   }
+
   try {
     const parts = text.split(":");
     if (parts.length !== 2) {
-      return text;
+      console.error("Invalid encrypted format");
+      return null;
     }
 
-    const [ivHex, encryptedText] = parts;
+    const [ivHex, encryptedHex] = parts;
     const iv = Buffer.from(ivHex, "hex");
-    const decipher = crypto.createDecipheriv(algorithm, key, iv);
-    let decrypted = decipher.update(encryptedText, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-    return decrypted;
+    const encrypted = Buffer.from(encryptedHex, "hex");
+    const decipher = crypto.createDecipheriv(ALGORITHM, encryptionKey, iv);
+
+    const decrypted = Buffer.concat([
+      decipher.update(encrypted),
+      decipher.final(),
+    ]);
+
+    return decrypted.toString("utf8");
   } catch (error) {
-    return text;
+    console.error("Decryption failed:", error);
+    return null;
   }
-};
+}
 
-/** 🔑 Deterministic Encryption (LOW SECURITY, HIGH FUNCTIONALITY): Uses a fixed IV. Used for lookups. */
-const encryptDeterministic = (text: string): string => {
-  const cipher = crypto.createCipheriv(algorithm, key, deterministicIv);
-  let encrypted = cipher.update(text, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  return encrypted; // No IV prepended
-};
+function generateHash(value: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(value.toLowerCase().trim())
+    .digest("hex");
+}
 
-// --- UNIVERSAL HELPER FUNCTIONS ---
-
-/** Encrypts the relevant fields on a single data object using the secure NON-DETERMINISTIC method. */
-function encryptPayload(model: Prisma.ModelName, payload: any): void {
+// === PAYLOAD PROCESSING ===
+function processWritePayload(model: Prisma.ModelName, payload: any): void {
   const config = ENCRYPTED_FIELDS.find((c) => c.model === model);
   if (!config || !payload) {
     return;
   }
 
   for (const field of config.fields) {
-    if (payload[field] && typeof payload[field] === "string") {
-      // Use the secure, non-deterministic encryption for storage
-      payload[field] = encrypt(payload[field]);
+    const fieldValue = payload[field];
+
+    if (fieldValue && typeof fieldValue === "string") {
+      const hashField = `${String(field)}Hash`;
+
+      // Generate hash from plaintext BEFORE encryption
+      payload[hashField] = generateHash(fieldValue);
+
+      // Encrypt the original value
+      payload[field] = encrypt(fieldValue);
     }
   }
 }
 
-/** Decrypts the relevant fields on the result object(s). */
 function decryptResult<T>(model: Prisma.ModelName, result: T): T {
   const config = ENCRYPTED_FIELDS.find((c) => c.model === model);
   if (!config || !result) {
     return result;
   }
 
-  const decryptFields = (item: any) => {
-    if (item && typeof item === "object") {
-      for (const field of config.fields) {
-        if (item[field] && typeof item[field] === "string") {
-          item[field] = decrypt(item[field]);
-        }
+  const decryptItem = (item: Record<string, any>) => {
+    if (!item || typeof item !== "object") {
+      return;
+    }
+
+    for (const field of config.fields) {
+      if (item[field] && typeof item[field] === "string") {
+        item[field] = decrypt(item[field]);
       }
     }
   };
 
   if (Array.isArray(result)) {
-    result.forEach(decryptFields);
+    result.forEach(decryptItem);
   } else {
-    decryptFields(result);
+    decryptItem(result);
   }
 
   return result;
 }
 
-// --- 2. PRISMA CLIENT EXTENSION ---
+function transformWhereClause(model: Prisma.ModelName, where: any): void {
+  const config = ENCRYPTED_FIELDS.find((c) => c.model === model);
+  if (!config || !where || typeof where !== "object") {
+    return;
+  }
 
+  // Recursively handle logical operators
+  for (const operator of ["AND", "OR", "NOT"]) {
+    if (where[operator]) {
+      const conditions = Array.isArray(where[operator])
+        ? where[operator]
+        : [where[operator]];
+      conditions.forEach((condition: any) => {
+        transformWhereClause(model, condition);
+      });
+    }
+  }
+
+  // Transform encrypted field queries to hash field queries
+  for (const field of config.fields) {
+    const fieldStr = String(field);
+    const fieldValue = where[fieldStr];
+
+    if (fieldValue === undefined) {
+      continue;
+    }
+
+    const hashField = `${fieldStr}Hash`;
+
+    if (typeof fieldValue === "string") {
+      // Direct equality: { email: "user@example.com" }
+      where[hashField] = generateHash(fieldValue);
+      delete where[fieldStr];
+    } else if (fieldValue && typeof fieldValue === "object") {
+      // Handle query operators
+      where[hashField] = {};
+
+      if ("equals" in fieldValue && typeof fieldValue.equals === "string") {
+        where[hashField].equals = generateHash(fieldValue.equals);
+      }
+      if ("in" in fieldValue && Array.isArray(fieldValue.in)) {
+        where[hashField].in = fieldValue.in.map((v: string) => generateHash(v));
+      }
+      if ("notIn" in fieldValue && Array.isArray(fieldValue.notIn)) {
+        where[hashField].notIn = fieldValue.notIn.map((v: string) =>
+          generateHash(v),
+        );
+      }
+
+      delete where[fieldStr];
+    }
+  }
+}
+
+// === PRISMA EXTENSION ===
 const encryptionExtension = Prisma.defineExtension({
-  name: "PureSecurityEncryptionExtension",
+  name: "EncryptionExtension",
   query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
-        const isRead = operation.startsWith("find");
-
-        // A. ENCRYPT WRITE PAYLOADS (Non-deterministic for maximum security)
-        if (["create", "update", "upsert"].includes(operation) && args.data) {
-          encryptPayload(model, args.data);
-        }
-        if (operation === "upsert") {
-          encryptPayload(model, args.create);
-          encryptPayload(model, args.update);
-        }
-        if (operation === "createMany" && Array.isArray(args.data)) {
-          args.data.forEach((dataItem: any) => encryptPayload(model, dataItem));
+        const config = ENCRYPTED_FIELDS.find((c) => c.model === model);
+        if (!config) {
+          return query(args);
         }
 
-        // 🛑 CRITICAL CHANGE: DO NOT process the args.where clause
-        // Any attempt to query by the encrypted field will fail, but the
-        // extension will no longer try to use deterministic encryption.
+        const isReadOperation =
+          operation.startsWith("find") || operation === "count";
 
-        // Execute the query
+        // Process write operations
+        if (!isReadOperation) {
+          if (
+            ["create", "update"].includes(operation) &&
+            "data" in args &&
+            args.data
+          ) {
+            processWritePayload(model, args.data);
+          }
+
+          if (operation === "upsert") {
+            if (args.create) {
+              processWritePayload(model, args.create);
+            }
+            if (args.update) {
+              processWritePayload(model, args.update);
+            }
+          }
+
+          if (operation === "createMany" && Array.isArray(args.data)) {
+            args.data.forEach((item) => {
+              processWritePayload(model, item);
+            });
+          }
+
+          if (operation === "updateMany" && args.data) {
+            processWritePayload(model, args.data);
+          }
+        }
+
+        // Transform WHERE clauses for query operations
+        if ("where" in args && args.where) {
+          transformWhereClause(model, args.where);
+        }
+
+        // Execute query
         const result = await query(args);
 
-        // B. DECRYPT READ RESULTS
-        if (isRead) {
-          return decryptResult(model, result);
-        }
-
-        return result;
+        // Decrypt results from read operations
+        return isReadOperation ? decryptResult(model, result) : result;
       },
     },
   },
 });
 
-// --- 3. FINAL EXPORT (Singleton with Extension) ---
-
+// === SINGLETON CLIENT ===
 const globalForPrisma = global as unknown as { prisma: PrismaClient };
 const baseClient = globalForPrisma.prisma || new PrismaClient();
-const extendedPrisma = baseClient.$extends(encryptionExtension);
 
 if (env.NODE_ENV !== "production") {
   globalForPrisma.prisma = baseClient;
 }
 
-export const prisma = extendedPrisma;
+export const prisma = baseClient.$extends(encryptionExtension);
+
+// === UTILITIES (Optional Export) ===
+export const encryptionUtils = {
+  encrypt,
+  decrypt,
+  generateHash,
+};
